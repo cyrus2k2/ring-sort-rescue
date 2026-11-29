@@ -39,7 +39,7 @@ function poleLayout(n) {
 }
 const RING_H = 0.72;
 
-function begin() { if (!running) { running = true; ui.card.hidden = true; audio.unlock(); } else if (state.result) send({ type: 'restart' }); }
+function begin() { audio.unlock(); if (!running) { running = true; ui.card.hidden = true; } else if (state.result) send({ type: 'restart' }); }
 function send(action) { ctx.now = ctx.tick * 1000 / L.meta.tickRate; if (L.validateAction(state, state.selfId, action, ctx)) state = L.applyAction(state, state.selfId, action, ctx); else if (action.type === 'select' || action.type === 'move') audio.blip(160, 0.06, 'square', 0.04); }
 
 canvas.addEventListener('pointerdown', e => {
@@ -64,8 +64,12 @@ ui.restart.addEventListener('click', () => send({ type: 'restart' }));
 ui.mute.addEventListener('click', () => { audio.muted = !audio.muted; ui.mute.textContent = audio.muted ? '🔇' : '🔊'; });
 
 const audio = { ctx: null, muted: false,
-  unlock() { try { this.ctx ??= new (window.AudioContext || window.webkitAudioContext)(); this.ctx.resume(); } catch {} },
-  blip(freq, dur = 0.08, type = 'triangle', gain = 0.06, slide = 0) { if (!this.ctx || this.muted) return; const t = this.ctx.currentTime, o = this.ctx.createOscillator(), v = this.ctx.createGain(); o.type = type; o.frequency.setValueAtTime(freq, t); if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(40, freq + slide), t + dur); v.gain.setValueAtTime(gain, t); v.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(v).connect(this.ctx.destination); o.start(t); o.stop(t + dur); } };
+  unlock() { try { this.ctx ??= new (window.AudioContext || window.webkitAudioContext)(); if (this.ctx.state === 'suspended') this.ctx.resume(); } catch {} },
+  blip(freq, dur = 0.08, type = 'triangle', gain = 0.06, slide = 0) { if (!this.ctx || this.muted) return; if (this.ctx.state === 'suspended') this.ctx.resume(); const t = this.ctx.currentTime + 0.01, o = this.ctx.createOscillator(), v = this.ctx.createGain(); o.type = type; o.frequency.setValueAtTime(freq, t); if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(40, freq + slide), t + dur); v.gain.setValueAtTime(gain, t); v.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(v).connect(this.ctx.destination); o.start(t); o.stop(t + dur); } };
+// Mobile browsers suspend the AudioContext on interruptions (tab switch, screen lock,
+// incoming call) and it never auto-resumes — re-unlock on every touch and on return.
+addEventListener('pointerdown', () => audio.unlock());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) audio.unlock(); });
 function onEvent(e) {
   if (e.kind === 'select') audio.blip(520, 0.05);
   if (e.kind === 'move') audio.blip(700, 0.06);
